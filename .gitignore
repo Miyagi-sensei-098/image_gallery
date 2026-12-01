@@ -2,3 +2,5 @@
 .claude/launch.json
 .claude/worktrees/
 .venv/
+_month_inputs.json
+*.part

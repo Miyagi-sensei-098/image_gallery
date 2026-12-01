@@ -191,7 +191,17 @@ var GALLERY_INDEX = [
     "file": "gallery_data/section_20.js",
     "varName": "GALLERY_20",
     "productCount": 57,
-    "imageCount": 366,
+    "imageCount": 366,
     "googleDriveFolderId": "1FZKrtwqyoMXZT-uYScNQbIxDY4r3tW-A"
+  },
+  {
+    "num": "21",
+    "name": "26_11月データ",
+    "label": "2026_11月データ",
+    "file": "gallery_data/section_21.js",
+    "varName": "GALLERY_21",
+    "productCount": 60,
+    "imageCount": 366,
+    "googleDriveFolderId": "1vnTjduEB36QoLBcMBuFGib3VmzS2-qmf"
   }
 ];

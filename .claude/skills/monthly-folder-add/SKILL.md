@@ -1,7 +1,7 @@
 ---
 name: monthly-folder-add
-description: 新規月別画像フォルダ（例：26_09月データ）を追加した際の一連の処理を行う。jpg→webp変換、ギャラリーデータ更新、商品メタ（Excel→products.js）更新、OCR実行までを順に実施する。トリガー：「新しい月のフォルダを追加した」「月別データを追加」「webp変換してギャラリー更新してOCRかけて」「新規フォルダの処理」など。
-version: 1.4.0
+description: 新規月別画像フォルダ（例：26_09月データ）を追加した際の一連の処理を行う。チャットワークの投稿リンク1本からjpg・保管フォルダID・品番スプシを自動取得し、webp変換、ギャラリーデータ更新、商品メタ（Excel→products.js）更新、OCR実行までを順に実施する。トリガー：「○月の画像が届いた」「ギャラリーを更新したい」「新しい月のフォルダを追加した」「月別データを追加」「webp変換してギャラリー更新してOCRかけて」、チャットワークの投稿URL（rid404516100-…）を渡されたときなど。
+version: 1.5.0
 ---
 
 # 月別フォルダ追加ワークフロー
@@ -11,20 +11,35 @@ version: 1.4.0
 > 📝 v1.3.0でフォルダ命名規則を変更（2026-09-01）。プロジェクトが2027年3月まで続き、8〜12月・1〜3月が2回ずつ登場するため、旧方式（`{連番2桁}_{月}月データ`、例：`06_8月データ`）では同じ月名が複数回現れてサイドバー表示が曖昧になる問題があった。年を明示する新方式に統一済み（過去フォルダも含め全リネーム）。詳細は[[naming-convention]]参照。
 > 📝 v1.4.0で表示・並び順を変更（2026-09-01同日）。①表示ラベルを `2026年8月データ` → `2026_08月データ`（月を2桁ゼロ埋め、年区切りを"_"に）に変更。②サイドバーの「商品カテゴリ」見出しを廃止し、緑ラベル等5フォルダも月別データと同じ単一リストで扱う（実質カテゴリとして機能していなかったため）。③サイドバーに「新しい順（デフォルト）／古い順」の並び替えを追加、緑ラベル等は2025年扱いの最古データとしてソートに組み込まれる。実装は `generate_gallery_data.py` の `get_section_label()` と `00_image_gallery.html` の `buildGallery()`。
 
-## ユーザーから受け取る入力（作業開始前に3点そろえる）
+## ユーザーから受け取る入力（v1.5.0から：チャットワークの投稿リンク1本だけ）
 
-| # | 入力 | 確認方法 |
-|---|---|---|
-| ① | 新規月フォルダ（jpg） | プロジェクト直下に `{YY}_{M}月データ` があるか |
-| ② | その月の「○月データ_保管」GoogleドライブフォルダのURL | **未提供なら AskUserQuestion で確認してから進む**（ステップ3のgoogleDriveFolderIdに必要） |
-| ③ | 品番Excel | `00_list_xlsx/` に当年度の xlsx が置かれているか（シート「【N月】品番コピー用」に新月分があるか） |
+まささんがチャットワーク「★チームまさ★楽天SAPPORO★」（room 404516100）に月初に投稿する「ギャラリー用jpg準備ができました」の**投稿リンク**（`https://www.chatwork.com/#!rid404516100-<投稿ID>`）だけもらえばよい。ZIPやURLのコピペは不要。
 
-この3点がそろっていれば、以降のステップはユーザーへの削除確認（ステップ2）とコミット指示（ステップ6）以外、確認なしで完遂できる。
+投稿の本文に次の2つが【見出し】＋URLの形で載っている（2026-12-01 の投稿で確認）：
+- `【みやしょーさんへ2026年11月分jpg】` → ギャラリー用jpgフォルダ（リンクを知っている人に共有）
+- `【2026年11月データ_保管】` → googleDriveFolderId になる保管フォルダ
+
+品番スプシは URL 固定（`1lynmdgLvQMA1jQx4_ST230EXzlxpmxa2zMnliS7xtv4`、リンク共有）。`00_list_xlsx/` の xlsx はこのスプシの書き出し。**年度が変わってスプシが新しくなったら `fetch_month_inputs.py` の `SHEET_ID`・`SHEET_FILE` を直す**（2027年4月以降）。
+
+リンクがない場合：APIで部屋の最新100件を読み、本文に「データ_保管」を含む一番新しい投稿を探せる（`GET /rooms/404516100/messages?force=1`）。見つからないときだけ AskUserQuestion で聞く。
+
+## ステップ 0：材料の取得（チャットワーク → jpg・保管フォルダID・品番xlsx）
+
+```bash
+D:/dev/puzzle-gallery-venv/Scripts/python.exe -B -X utf8 fetch_month_inputs.py "<チャットワークの投稿URL>"
+```
+
+- jpgを `{YY}_{MM}月データ/` に落とす（見出しの年月からフォルダ名を決める。`--folder` で上書き可）。一覧は Drive の公開ビュー（embeddedfolderview）、取得は drive.usercontent。ログイン不要
+- 品番スプシを `00_list_xlsx/★★チームまさ★★楽天制作関連_共有_2026年度4月-3月.xlsx` に上書き保存
+- 保管フォルダIDを表示し `_month_inputs.json`（git対象外）に書く → ステップ3で index.js に追記
+- 鍵は環境変数 `CHATWORK_API_TOKEN`（登録済み）。366枚・316MBで約2分（2026-12-01 実測。ZIPと全件ハッシュ一致を確認済み）
+- 共有がリンク共有でなくなると取得に失敗する。そのときは Drive の画面からZIPで落としてもらう
 
 ## 前提
 
-- 作業ディレクトリ：`D:/GoogleDrive/40_Puzzle/99_sample一覧`
-- Python仮想環境：`.venv/Scripts/python.exe`（torch CUDA版、easyocr、manga_ocr、PIL インストール済み）
+- 作業ディレクトリ：`D:/dev/99_sample一覧`（2026-11-23 に Googleドライブの外へ移した。git を Drive の上で動かさないため。新しい月の写真もここに入れる）
+- Python仮想環境：**`D:/dev/puzzle-gallery-venv/Scripts/python.exe`**（torch CUDA版、easyocr、manga_ocr、PIL インストール済み。2026-09-09 にフォルダ外へ移した。以下の手順にある `.venv/Scripts/python.exe` はこのパスに読み替える）。実行は `-B -X utf8` を付ける
+- 会話を `G:\マイドライブ\40_Puzzle\99_sample一覧`（Drive側の案内フォルダ）で開いていても、作業は D:\dev 側で行う。ブラウザ確認は `python -m http.server 8765 --bind 127.0.0.1` を D:\dev 側で立てて `http://127.0.0.1:8765/00_image_gallery.html` を開く（file:// では内蔵ブラウザから中身を調べられない）
 - フォルダ命名：`{YY}_{M}月データ`（西暦下2桁_月、例：`26_09月データ`=2026年9月）。カテゴリフォルダ（緑ラベル等）は例外で `{YY}_{NN}_名前`（例：`25_01_緑ラベル`）
 - `gallery_data/index.js` の `num` はフォルダ名の先頭2桁ではなく、`generate_gallery_data.py` がスキャン順（＝表示順）で採番する連番。フォルダ名の先頭2桁（YY）と一致しないので、OCR進捗確認などフォルダ名で絞り込む処理では**必ずフォルダ名全体**を使う（後述）
 - 画像サイズ：1000×1000、メイン6枚／商品
@@ -32,11 +47,13 @@ version: 1.4.0
 ## 全体フロー
 
 ```
-新規フォルダ追加 (jpg) + Excelリスト追加 (00_list_xlsx/*.xlsx) + GoogleドライブURL受領
+チャットワークの投稿リンク受領
+  ↓
+0. fetch_month_inputs.py で jpg・品番xlsx・保管フォルダIDを取得
   ↓
 1. jpg → webp 変換（quality=80）
   ↓
-2. 元jpg削除（確認後）
+2. 元jpgをごみ箱へ（必ずステップ3より前。jpgが残っていると枚数が2倍に数えられる＝11月に732枚と出た）
   ↓
 3. ギャラリーデータ再生成 ＋ 新月の googleDriveFolderId を index.js に追記
   ↓
@@ -82,16 +99,14 @@ print('Done')
 
 ## ステップ 2：元 jpg 削除
 
-変換完了とサイズを確認してから削除する。**ユーザー確認を取ること**。
+変換完了（webp と jpg の枚数が同じ）を確認してから、**ごみ箱へ移す**（完全削除しない）。jpgの原本は Drive の「みやしょーさんへ…jpg」フォルダに残っているので、取り直せる。
 
-```bash
-# 確認
-ls 26_09月データ/*.webp | wc -l
-ls 26_09月データ/*.jpg | wc -l
-du -sh 26_09月データ
+2026-12-01 宮城さん「ギャラリーへデータ反映が終わったら、いらないデータは削除してほしい」。いらないデータ＝①月フォルダ内の元jpg ②ZIPで受け取った場合のデスクトップのZIP ③作業用の一時ファイル。どれもごみ箱へ移し、完了報告で何を消したか伝える。
 
-# 削除（ユーザー OK 後）
-rm 26_09月データ/*.jpg
+```powershell
+Add-Type -AssemblyName Microsoft.VisualBasic
+Get-ChildItem 'D:\dev\99_sample一覧\26_09月データ' -Filter *.jpg | ForEach-Object {
+  [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($_.FullName,'OnlyErrorDialogs','SendToRecycleBin') }
 ```
 
 ---
